@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+    <meta charset="UTF-8">
+    <title>像素射手 - Pixel Shooter</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { background: #0a0a15; display: flex; justify-content: center; align-items: center; min-height: 100vh; font-family: 'Courier New', monospace; overflow: hidden; }
+        #gameContainer { position: relative; border: 4px solid #333; box-shadow: 0 0 40px rgba(100, 100, 255, 0.2); }
+        #gameCanvas { display: block; image-rendering: pixelated; }
+        #ui { position: absolute; top: 10px; left: 10px; color: white; font-size: 14px; text-shadow: 2px 2px 0 #000; }
+        .stat { margin: 5px 0; display: flex; align-items: center; gap: 8px; }
+        .bar { width: 150px; height: 16px; background: #333; border: 2px solid #555; overflow: hidden; }
+        .bar-fill { height: 100%; transition: width 0.2s; }
+        .hp-fill { background: linear-gradient(180deg, #ff4444, #aa0000); }
+        .xp-fill { background: linear-gradient(180deg, #44ff44, #00aa00); }
+        #wave-info { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); color: #ff6b6b; font-size: 24px; text-shadow: 0 0 10px #ff0000, 2px 2px 0 #000; }
+        #wave-info.boss-wave { font-size: 28px; animation: shake 0.3s infinite; }
+        #score { position: absolute; top: 10px; right: 10px; color: #ffd700; font-size: 20px; text-shadow: 0 0 10px #ffa500, 2px 2px 0 #000; }
+        #gameOver, #startScreen { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.85); display: flex; flex-direction: column; justify-content: center; align-items: center; color: white; z-index: 100; }
+        #startScreen h1 { font-size: 48px; color: #ff6b6b; text-shadow: 0 0 20px #ff0000, 4px 4px 0 #000; margin-bottom: 20px; letter-spacing: 4px; }
+        .btn { padding: 15px 40px; font-size: 20px; background: linear-gradient(180deg, #ff6b6b, #c0392b); border: 3px solid #fff; color: white; cursor: pointer; margin: 10px; font-family: inherit; text-transform: uppercase; letter-spacing: 2px; transition: all 0.2s; }
+        .btn:hover { transform: scale(1.1); box-shadow: 0 0 20px #ff0000; }
+        #controls { margin-top: 30px; font-size: 14px; color: #aaa; text-align: center; line-height: 2; }
+        #controls span { color: #4ade80; }
+        #upgrades { position: absolute; bottom: 10px; left: 10px; display: flex; gap: 8px; }
+        .upgrade-icon { width: 40px; height: 40px; background: rgba(0,0,0,0.7); border: 2px solid #555; display: flex; justify-content: center; align-items: center; font-size: 20px; position: relative; }
+        .upgrade-icon.active { border-color: #4ade80; box-shadow: 0 0 8px #4ade80; }
+        .upgrade-level { position: absolute; bottom: 2px; right: 2px; font-size: 10px; color: #4ade80; }
+        #pickupHint { position: absolute; bottom: 60px; left: 50%; transform: translateX(-50%); color: #ffd700; font-size: 16px; text-shadow: 0 0 10px #ffa500; opacity: 0; transition: opacity 0.3s; }
+        .hidden { display: none !important; }
+        @keyframes shake { 0%, 100% { transform: translateX(-50%); } 25% { transform: translateX(-50%) translateY(-2px); } 75% { transform: translateX(-50%) translateY(2px); } }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas" width="900" height="600"></canvas>
+        <div id="ui">
+            <div class="stat"><span>❤️</span><div class="bar"><div id="hpBar" class="bar-fill hp-fill" style="width:100%"></div></div><span id="hpText">100</span></div>
+            <div class="stat"><span>🛡️</span><div class="bar"><div id="shieldBar" style="width:0%;height:100%;background:linear-gradient(180deg,#00ffff,#0088aa);"></div></div><span id="shieldText">0</span></div>
+            <div class="stat"><span>⭐</span><div class="bar"><div id="xpBar" class="bar-fill xp-fill" style="width:0%"></div></div><span id="levelText">Lv.1</span></div>
+        </div>
+        <div id="wave-info">波次 1</div>
+        <div id="score">💰 0</div>
+        <div id="upgrades">
+            <div class="upgrade-icon" id="upg-damage" title="伤害">⚔️<span class="upgrade-level">1</span></div>
+            <div class="upgrade-icon" id="upg-speed" title="移速">🏃<span class="upgrade-level">1</span></div>
+            <div class="upgrade-icon" id="upg-fire" title="射速">🔥<span class="upgrade-level">1</span></div>
+            <div class="upgrade-icon" id="upg-pierce" title="穿透">🎯<span class="upgrade-level">0</span></div>
+            <div class="upgrade-icon" id="upg-magnet" title="拾取">🧲<span class="upgrade-level">0</span></div>
+        </div>
+        <div id="pickupHint">按 E 拾取装备</div>
+        <div id="startScreen">
+            <h1>⚔️ 像素射手 ⚔️</h1>
+            <button class="btn" onclick="startGame()">开始游戏</button>
+            <div id="controls"><span>WASD</span> 移动 | <span>鼠标</span> 瞄准 | <span>左键</span> 射击<br><span>Q</span> 切换武器 | <span>E</span> 拾取装备 | <span>R</span> 装弹</div>
+        </div>
+        <div id="gameOver" class="hidden">
+            <h1 style="font-size:48px;color:#ff4444;text-shadow:0 0 20px #ff0000;">游戏结束</h1>
+            <p id="finalScore" style="font-size:24px;margin:20px;color:#ffd700;">分数: 0</p>
+            <p id="finalWave" style="font-size:18px;color:#aaa;">到达波次: 1</p>
+            <p id="finalKills" style="font-size:16px;color:#aaa;">击杀: 0</p>
+            <button class="btn" onclick="startGame()">再来一局</button>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const PI = Math.PI;
+        let gameRunning = false, score = 0, wave = 1, kills = 0;
+        let keys = {}, mouse = { x: 0, y: 0, down: false }, canShoot = true;
+        let player, bullets, enemies, particles, pickups;
+        let upgrades = { damage: 1, speed: 1, fireRate: 1, pierce: 0, magnet: 0 };
+        let weapons = [
+            { name: '手枪', damage: 10, fireRate: 300, pierce: 0, speed: 12, ammo: 30, maxAmmo: 30, color: '#ffff00', size: 4 },
+            { name: '步枪', damage: 15, fireRate: 150, pierce: 0, speed: 15, ammo: 50, maxAmmo: 50, color: '#00ff00', size: 5 },
+            { name: '狙击', damage: 50, fireRate: 800, pierce: 2, speed: 20, ammo: 10, maxAmmo: 10, color: '#ff00ff', size: 6 },
+            { name: '霰弹', damage: 8, fireRate: 600, pierce: 0, speed: 10, ammo: 20, maxAmmo: 20, color: '#ff8800', size: 3, spread: 5 },
+            { name: '激光', damage: 5, fireRate: 50, pierce: 5, speed: 25, ammo: 100, maxAmmo: 100, color: '#00ffff', size: 2 }
+        ];
+        let currentWeapon = 0;
+
+        // 敌人类型 - 带射击属性
+        let enemyTypes = {
+            basic: { hp: 30, speed: 2, damage: 10, color: '#e74c3c', size: 16, xp: 10, score: 10 },
+            fast: { hp: 20, speed: 4, damage: 8, color: '#f39c12', size: 12, xp: 15, score: 15 },
+            tank: { hp: 100, speed: 1, damage: 20, color: '#8e44ad', size: 24, xp: 30, score: 30 },
+            // 会射击的敌人
+            shooter: { hp: 40, speed: 1.5, damage: 5, color: '#2ecc71', size: 14, xp: 25, score: 25, canShoot: true, shootCD: 90, bulletSpeed: 6, bulletDmg: 8 },
+            elite: { hp: 80, speed: 2.5, damage: 15, color: '#e91e63', size: 20, xp: 40, score: 40 },
+            ghost: { hp: 25, speed: 3, damage: 12, color: 'rgba(148,163,184,0.6)', size: 14, xp: 35, score: 35, ghost: true },
+            summoner: { hp: 60, speed: 1, damage: 5, color: '#9b59b6', size: 18, xp: 50, score: 50, canShoot: true, canSummon: true, shootCD: 120, bulletSpeed: 5, bulletDmg: 10 },
+            splitter: { hp: 50, speed: 2, damage: 15, color: '#00bcd4', size: 22, xp: 45, score: 45, splits: true },
+            healer: { hp: 45, speed: 1.8, damage: 8, color: '#e91e63', size: 16, xp: 55, score: 55, heals: true },
+            necromancer: { hp: 70, speed: 1.2, damage: 10, color: '#4a148c', size: 20, xp: 60, score: 60, canShoot: true, canSummon: true, shootCD: 100, bulletSpeed: 6, bulletDmg: 15 },
+            // 新增特殊射手
+            sniper: { hp: 35, speed: 1, damage: 25, color: '#ff5722', size: 14, xp: 40, score: 40, canShoot: true, shootCD: 150, bulletSpeed: 18, bulletDmg: 40, ranged: true },
+            rapid: { hp: 25, speed: 2.5, damage: 4, color: '#ffeb3b', size: 12, xp: 35, score: 35, canShoot: true, shootCD: 20, bulletSpeed: 10, bulletDmg: 5 },
+            flamethrower: { hp: 50, speed: 1.2, damage: 15, color: '#ff6600', size: 18, xp: 50, score: 50, canShoot: true, shootCD: 40, bulletSpeed: 6, bulletDmg: 12, spreadShot: true },
+            // Boss - 全都会射击
+            boss_basic: { hp: 500, speed: 1, damage: 30, color: '#c0392b', size: 40, xp: 100, score: 100, isBoss: true, canShoot: true, shootCD: 50, bulletSpeed: 10, bulletDmg: 25 },
+            boss_elite: { hp: 800, speed: 1.5, damage: 40, color: '#8e24aa', size: 50, xp: 150, score: 150, isBoss: true, canShoot: true, shootCD: 40, bulletSpeed: 12, bulletDmg: 35, canSummon: true },
+            boss_final: { hp: 1500, speed: 2, damage: 50, color: '#b71c1c', size: 60, xp: 300, score: 300, isBoss: true, canShoot: true, shootCD: 30, bulletSpeed: 15, bulletDmg: 50, canSummon: true }
+        };
+
+        // 掉落表
+        let dropTables = [
+            { type: 'health', name: '❤ 生命', chance: 0.08, effect: () => { player.hp = Math.min(player.maxHp, player.hp + 25); } },
+            { type: 'maxHp', name: '💚 最大HP', chance: 0.04, effect: () => { player.maxHp += 15; } },
+            { type: 'damage', name: '⚔️ 伤害', chance: 0.06, effect: () => { upgrades.damage++; updateUpgradeUI(); } },
+            { type: 'speed', name: '🏃 移速', chance: 0.05, effect: () => { upgrades.speed++; updateUpgradeUI(); } },
+            { type: 'fireRate', name: '🔥 射速', chance: 0.06, effect: () => { upgrades.fireRate++; updateUpgradeUI(); } },
+            { type: 'pierce', name: '🎯 穿透', chance: 0.04, effect: () => { upgrades.pierce++; updateUpgradeUI(); } },
+            { type: 'magnet', name: '🧲 拾取', chance: 0.05, effect: () => { upgrades.magnet++; updateUpgradeUI(); } },
+            { type: 'ammo', name: '📦 弹药', chance: 0.12, effect: () => { weapons[currentWeapon].ammo = weapons[currentWeapon].maxAmmo; }},
+            { type: 'shield', name: '🛡️ 护盾', chance: 0.03, effect: () => { player.shield = (player.shield || 0) + 30; }}
+        ];
+
+        function init() {
+            player = { x: canvas.width/2, y: canvas.height/2, size: 20, hp: 100, maxHp: 100, xp: 0, level: 1, angle: 0, vx: 0, vy: 0, shield: 0 };
+            bullets = []; enemies = []; particles = []; pickups = [];
+            score = 0; wave = 1; kills = 0;
+            upgrades = { damage: 1, speed: 1, fireRate: 1, pierce: 0, magnet: 0 };
+            weapons = [
+                { name: '手枪', damage: 10, fireRate: 300, pierce: 0, speed: 12, ammo: 30, maxAmmo: 30, color: '#ffff00', size: 4 },
+                { name: '步枪', damage: 15, fireRate: 150, pierce: 0, speed: 15, ammo: 50, maxAmmo: 50, color: '#00ff00', size: 5 },
+                { name: '狙击', damage: 50, fireRate: 800, pierce: 2, speed: 20, ammo: 10, maxAmmo: 10, color: '#ff00ff', size: 6 },
+                { name: '霰弹', damage: 8, fireRate: 600, pierce: 0, speed: 10, ammo: 20, maxAmmo: 20, color: '#ff8800', size: 3, spread: 5 },
+                { name: '激光', damage: 5, fireRate: 50, pierce: 5, speed: 25, ammo: 100, maxAmmo: 100, color: '#00ffff', size: 2 }
+            ];
+            currentWeapon = 0;
+            updateUpgradeUI();
+        }
+
+        function startGame() {
+            document.getElementById('startScreen').classList.add('hidden');
+            document.getElementById('gameOver').classList.add('hidden');
+            init(); gameRunning = true; spawnWave(); gameLoop();
+        }
+
+        function gameOver() {
+            gameRunning = false;
+            document.getElementById('finalScore').textContent = `💰 分数: ${score}`;
+            document.getElementById('finalWave').textContent = `⚔️ 到达波次: ${wave}`;
+            document.getElementById('finalKills').textContent = `💀 击杀: ${kills}`;
+            document.getElementById('gameOver').classList.remove('hidden');
+        }
+
+        function spawnWave() {
+            let enemyCount = 5 + wave * 3;
+            if (wave % 5 === 0) {
+                let bossType = wave >= 25 ? 'boss_final' : wave >= 15 ? 'boss_elite' : 'boss_basic';
+                spawnEnemy(bossType);
+                for (let i = 0; i < 3; i++) setTimeout(() => { if (gameRunning) spawnEnemy('elite'); }, i * 1000);
+                document.getElementById('wave-info').innerHTML = `<span style="color:#ff0000;">💀 BOSS波次 💀</span>`;
+                document.getElementById('wave-info').className = 'boss-wave';
+            } else {
+                let types = ['basic', 'basic', 'basic', 'fast', 'tank'];
+                if (wave >= 3) types.push('shooter', 'rapid');
+                if (wave >= 5) types.push('elite', 'ghost', 'flamethrower');
+                if (wave >= 7) types.push('splitter', 'summoner');
+                if (wave >= 10) types.push('healer', 'necromancer', 'sniper');
+                for (let i = 0; i < enemyCount; i++) setTimeout(() => { if (gameRunning) spawnEnemy(types[Math.floor(Math.random() * types.length)]); }, i * 500);
+                document.getElementById('wave-info').textContent = `⚔️ 波次 ${wave}`;
+                document.getElementById('wave-info').className = '';
+            }
+        }
+
+        function spawnEnemy(type) {
+            let cfg = enemyTypes[type];
+            let side = Math.floor(Math.random() * 4);
+            let x, y;
+            switch(side) { case 0: x = Math.random() * canvas.width; y = -30; break; case 1: x = canvas.width + 30; y = Math.random() * canvas.height; break; case 2: x = Math.random() * canvas.width; y = canvas.height + 30; break; case 3: x = -30; y = Math.random() * canvas.height; break; }
+            enemies.push({ x, y, type, hp: cfg.hp * (1 + wave * 0.1), maxHp: cfg.hp * (1 + wave * 0.1), speed: cfg.speed, damage: cfg.damage, color: cfg.color, size: cfg.size, xp: cfg.xp, score: cfg.score, canShoot: cfg.canShoot, shootCD: cfg.shootCD || 60, bulletSpeed: cfg.bulletSpeed || 5, bulletDmg: cfg.bulletDmg || 10, spreadShot: cfg.spreadShot || false, isBoss: cfg.isBoss, canSummon: cfg.canSummon, ghost: cfg.ghost, heals: cfg.heals, splits: cfg.splits, ranged: cfg.ranged, angle: 0, spawnCD: 180 });
+        }
+
+        function enemyShoot(e) {
+            let angle = Math.atan2(player.y - e.y, player.x - e.x);
+            if (e.spreadShot) {
+                for (let i = -2; i <= 2; i++) {
+                    bullets.push({ x: e.x, y: e.y, vx: Math.cos(angle + i * 0.2) * e.bulletSpeed, vy: Math.sin(angle + i * 0.2) * e.bulletSpeed, damage: e.bulletDmg, color: '#ff6600', size: 5, life: 60, isEnemy: true });
+                }
+            } else {
+                bullets.push({ x: e.x, y: e.y, vx: Math.cos(angle) * e.bulletSpeed, vy: Math.sin(angle) * e.bulletSpeed, damage: e.bulletDmg, color: '#ff4444', size: e.isBoss ? 8 : 5, life: 100, isEnemy: true });
+            }
+            createParticles(e.x, e.y, e.color, 3);
+        }
+
+        function shoot() {
+            let weapon = weapons[currentWeapon];
+            if (weapon.ammo <= 0) return;
+            weapon.ammo--;
+            createParticles(player.x, player.y, weapon.color, 3);
+            let angle = player.angle, count = weapon.spread || 1;
+            for (let i = 0; i < count; i++) {
+                let spreadAngle = angle + (i - (count - 1) / 2) * 0.15;
+                bullets.push({ x: player.x, y: player.y, vx: Math.cos(spreadAngle) * weapon.speed, vy: Math.sin(spreadAngle) * weapon.speed, damage: weapon.damage * upgrades.damage, pierce: weapon.pierce + upgrades.pierce, color: weapon.color, size: weapon.size, life: 100 });
+            }
+        }
+
+        function createParticles(x, y, color, count) {
+            for (let i = 0; i < count; i++) {
+                let angle = Math.random() * PI * 2, speed = Math.random() * 3 + 1;
+                particles.push({ x, y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, color, size: Math.random() * 4 + 2, life: 30 });
+            }
+        }
+
+        function spawnPickup(x, y, isBoss = false) {
+            if (Math.random() > (isBoss ? 0.6 : 0.15)) return;
+            let rand = Math.random(), cumulative = 0;
+            for (let drop of dropTables) {
+                cumulative += drop.chance;
+                if (rand <= cumulative) {
+                    pickups.push({ x, y, type: drop.type, name: drop.name, effect: drop.effect, size: isBoss ? 28 : 20, pulse: 0, isBoss });
+                    break;
+                }
+            }
+        }
+
+        function updateUI() {
+            document.getElementById('hpBar').style.width = `${(player.hp / player.maxHp) * 100}%`;
+            document.getElementById('hpText').textContent = Math.floor(player.hp);
+            document.getElementById('xpBar').style.width = `${(player.xp / (player.level * 100)) * 100}%`;
+            document.getElementById('levelText').textContent = `Lv.${player.level}`;
+            document.getElementById('score').textContent = `💰 ${score}`;
+            document.getElementById('shieldBar').style.width = `${Math.min(100, (player.shield / 50) * 100)}%`;
+            document.getElementById('shieldText').textContent = Math.floor(player.shield || 0);
+            let nearPickup = pickups.some(p => Math.hypot(p.x - player.x, p.y - player.y) < 50);
+            document.getElementById('pickupHint').style.opacity = nearPickup ? '1' : '0';
+        }
+
+        function updateUpgradeUI() {
+            document.querySelector('#upg-damage .upgrade-level').textContent = upgrades.damage;
+            document.querySelector('#upg-speed .upgrade-level').textContent = upgrades.speed;
+            document.querySelector('#upg-fire .upgrade-level').textContent = upgrades.fireRate;
+            document.querySelector('#upg-pierce .upgrade-level').textContent = upgrades.pierce;
+            document.querySelector('#upg-magnet .upgrade-level').textContent = upgrades.magnet;
+            ['damage', 'speed', 'fireRate', 'pierce', 'magnet'].forEach((u, i) => {
+                document.getElementsByClassName('upgrade-icon')[i].classList.toggle('active', u === 'pierce' ? upgrades[u] > 0 : upgrades[u] > 1);
+            });
+        }
+
+        function gameLoop() { if (!gameRunning) return; update(); draw(); requestAnimationFrame(gameLoop); }
+
+        function update() {
+            let speed = 4 + upgrades.speed;
+            let dx = 0, dy = 0;
+            if (keys['KeyW'] || keys['ArrowUp']) dy -= 1;
+            if (keys['KeyS'] || keys['ArrowDown']) dy += 1;
+            if (keys['KeyA'] || keys['ArrowLeft']) dx -= 1;
+            if (keys['KeyD'] || keys['ArrowRight']) dx += 1;
+            if (dx !== 0 || dy !== 0) { let len = Math.hypot(dx, dy); player.vx = (dx / len) * speed; player.vy = (dy / len) * speed; }
+            else { player.vx *= 0.85; player.vy *= 0.85; }
+            player.x += player.vx; player.y += player.vy;
+            player.x = Math.max(player.size, Math.min(canvas.width - player.size, player.x));
+            player.y = Math.max(player.size, Math.min(canvas.height - player.size, player.y));
+            player.angle = Math.atan2(mouse.y - player.y, mouse.x - player.x);
+
+            if (mouse.down && canShoot && weapons[currentWeapon].ammo > 0) { shoot(); canShoot = false; setTimeout(() => { canShoot = true; }, weapons[currentWeapon].fireRate / upgrades.fireRate); }
+
+            if (keys['KeyE']) { keys['KeyE'] = false; for (let i = pickups.length - 1; i >= 0; i--) { let p = pickups[i]; if (Math.hypot(p.x - player.x, p.y - player.y) < 40) { p.effect(); createParticles(p.x, p.y, '#ffd700', 15); pickups.splice(i, 1); updateUpgradeUI(); } } }
+
+            if (upgrades.magnet > 0) { let range = 50 + upgrades.magnet * 30; pickups.forEach(p => { let dist = Math.hypot(p.x - player.x, p.y - player.y); if (dist < range && dist > 30) { let angle = Math.atan2(player.y - p.y, player.x - p.x); p.x += Math.cos(angle) * 5; p.y += Math.sin(angle) * 5; } }); }
+
+            for (let i = bullets.length - 1; i >= 0; i--) {
+                let b = bullets[i];
+                b.x += b.vx; b.y += b.vy; b.life--;
+                for (let j = enemies.length - 1; j >= 0; j--) {
+                    let e = enemies[j];
+                    if (!b.isEnemy && Math.hypot(b.x - e.x, b.y - e.y) < e.size) {
+                        e.hp -= b.damage; createParticles(b.x, b.y, '#fff', 5);
+                        if (b.pierce <= 0) bullets.splice(i, 1); else b.pierce--; break;
+                    }
+                }
+                if (b.life <= 0 || b.x < -50 || b.x > canvas.width + 50 || b.y < -50 || b.y > canvas.height + 50) bullets.splice(i, 1);
+            }
+
+            for (let i = enemies.length - 1; i >= 0; i--) {
+                let e = enemies[i];
+                let angle = Math.atan2(player.y - e.y, player.x - e.x);
+                e.angle = angle;
+
+                // 敌人射击
+                if (e.canShoot) {
+                    let dist = Math.hypot(player.x - e.x, player.y - e.y);
+                    // 远程敌人保持距离才射击
+                    if (!e.ranged || dist < 400) {
+                        e.shootCD--;
+                        if (e.shootCD <= 0) { enemyShoot(e); e.shootCD = enemyTypes[e.type].shootCD || 60; }
+                    }
+                }
+
+                // 远程敌人保持距离
+                if (e.ranged && e.shootCD > enemyTypes[e.type].shootCD * 0.5) {
+                    let dist = Math.hypot(player.x - e.x, player.y - e.y);
+                    if (dist < 200) { e.x -= Math.cos(angle) * e.speed; e.y -= Math.sin(angle) * e.speed; }
+                } else {
+                    e.x += Math.cos(angle) * e.speed;
+                    e.y += Math.sin(angle) * e.speed;
+                }
+
+                // 治疗者
+                if (e.heals && e.shootCD % 60 === 0) {
+                    enemies.forEach(ally => { if (ally !== e && Math.hypot(ally.x - e.x, ally.y - e.y) < 150) { ally.hp = Math.min(ally.hp + 10, ally.maxHp * 0.8); createParticles(ally.x, ally.y, '#ff69b4', 5); } });
+                }
+
+                // 召唤师
+                if (e.canSummon && e.spawnCD > 0) e.spawnCD--;
+                if (e.canSummon && e.spawnCD <= 0 && enemies.length < 12) {
+                    e.spawnCD = 180;
+                    enemies.push({ x: e.x + (Math.random() - 0.5) * 60, y: e.y + (Math.random() - 0.5) * 60, type: 'basic', hp: 15, maxHp: 15, speed: 3, damage: 5, color: '#9b59b6', size: 10, xp: 5, score: 5, angle: 0, shootCD: 60 });
+                    createParticles(e.x, e.y, '#9b59b6', 10);
+                }
+
+                // 分裂者
+                if (e.splits && e.hp <= 20 && e.hp > 0) {
+                    e.hp = 0;
+                    for (let s = 0; s < 2; s++) enemies.push({ x: e.x + (Math.random() - 0.5) * 30, y: e.y + (Math.random() - 0.5) * 30, type: 'basic', hp: 15, maxHp: 15, speed: 4, damage: 10, color: '#00bcd4', size: 10, xp: 10, score: 10, angle: 0, shootCD: 60 });
+                    createParticles(e.x, e.y, '#00bcd4', 20);
+                }
+
+                // 接触伤害
+                let dist = Math.hypot(e.x - player.x, e.y - player.y);
+                if (dist < e.size + player.size) {
+                    if (player.shield > 0) { player.shield -= e.damage * 0.05; if (player.shield < 0) { player.hp += player.shield; player.shield = 0; } }
+                    else player.hp -= e.damage * 0.1;
+                    e.x -= Math.cos(angle) * 5; e.y -= Math.sin(angle) * 5;
+                }
+
+                if (e.hp <= 0) {
+                    createParticles(e.x, e.y, e.color, e.isBoss ? 50 : 20);
+                    spawnPickup(e.x, e.y, e.isBoss);
+                    score += e.score * wave; kills++; player.xp += e.xp;
+                    if (e.isBoss) { player.hp = Math.min(player.hp + 50, player.maxHp); score += 500; createParticles(e.x, e.y, '#ffd700', 100); }
+                    while (player.xp >= player.level * 100) { player.xp -= player.level * 100; player.level++; player.maxHp += 10; player.hp = player.maxHp; createParticles(player.x, player.y, '#ffd700', 30); }
+                    enemies.splice(i, 1);
+                }
+            }
+
+            for (let i = bullets.length - 1; i >= 0; i--) {
+                let b = bullets[i];
+                if (b.isEnemy && Math.hypot(b.x - player.x, b.y - player.y) < player.size) {
+                    if (player.shield > 0) { player.shield -= b.damage; createParticles(b.x, b.y, '#00ffff', 8); if (player.shield < 0) { player.hp += player.shield; player.shield = 0; } }
+                    else { player.hp -= b.damage; createParticles(b.x, b.y, '#ff0000', 8); }
+                    bullets.splice(i, 1);
+                }
+            }
+
+            if (player.hp <= 0) { gameOver(); return; }
+
+            for (let i = particles.length - 1; i >= 0; i--) { let p = particles[i]; p.x += p.vx; p.y += p.vy; p.vx *= 0.95; p.vy *= 0.95; p.life--; if (p.life <= 0) particles.splice(i, 1); }
+            pickups.forEach(p => { p.pulse += 0.1; });
+
+            if (enemies.length === 0 && kills > 0) { wave++; setTimeout(spawnWave, 2000); kills = 0; }
+            if (weapons[currentWeapon].ammo < weapons[currentWeapon].maxAmmo) weapons[currentWeapon].ammo += 0.05;
+            updateUI();
+        }
+
+        function draw() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            if (wave % 5 === 0 && enemies.some(e => e.isBoss)) { ctx.strokeStyle = `rgba(255, 0, 0, ${0.3 + Math.sin(Date.now() * 0.01) * 0.2})`; ctx.lineWidth = 10; ctx.strokeRect(5, 5, canvas.width - 10, canvas.height - 10); }
+            drawBackground();
+
+            pickups.forEach(p => {
+                ctx.save(); ctx.translate(p.x, p.y); ctx.scale(1 + Math.sin(p.pulse) * 0.1, 1 + Math.sin(p.pulse) * 0.1);
+                ctx.shadowColor = p.isBoss ? '#ff0000' : '#ffd700'; ctx.shadowBlur = p.isBoss ? 25 : 15;
+                ctx.fillStyle = p.isBoss ? '#ff4444' : '#ffd700'; ctx.beginPath(); ctx.arc(0, 0, p.size / 2, 0, PI * 2); ctx.fill();
+                ctx.fillStyle = '#fff'; ctx.font = '12px Arial'; ctx.textAlign = 'center'; ctx.fillText(p.name.split(' ')[0], 0, 4);
+                ctx.restore();
+            });
+
+            bullets.forEach(b => {
+                ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(Math.atan2(b.vy, b.vx));
+                ctx.shadowColor = b.color; ctx.shadowBlur = 10; ctx.fillStyle = b.color; ctx.fillRect(-b.size, -b.size/3, b.size * 2, b.size * 0.6);
+                ctx.restore();
+            });
+
+            enemies.forEach(e => {
+                ctx.save(); ctx.translate(e.x, e.y);
+                ctx.shadowColor = e.color; ctx.shadowBlur = e.isBoss ? 30 : 15;
+                if (e.ghost) ctx.globalAlpha = 0.5 + Math.sin(Date.now() * 0.01) * 0.2;
+                ctx.fillStyle = e.color; ctx.beginPath(); ctx.arc(0, 0, e.size, 0, PI * 2); ctx.fill();
+                if (e.isBoss) { ctx.strokeStyle = '#ffd700'; ctx.lineWidth = 3; ctx.stroke(); }
+                ctx.fillStyle = e.isBoss ? '#ff0000' : '#000';
+                ctx.beginPath(); ctx.arc(Math.cos(e.angle) * e.size * 0.4, Math.sin(e.angle) * e.size * 0.4 - e.size * 0.2, e.size * 0.2, 0, PI * 2); ctx.fill();
+                ctx.globalAlpha = 1;
+                let hpPercent = e.hp / e.maxHp;
+                ctx.fillStyle = '#333'; ctx.fillRect(-e.size, -e.size - 12, e.size * 2, e.isBoss ? 8 : 4);
+                ctx.fillStyle = hpPercent > 0.5 ? '#4ade80' : hpPercent > 0.25 ? '#fbbf24' : '#ef4444'; ctx.fillRect(-e.size, -e.size - 12, e.size * 2 * hpPercent, e.isBoss ? 8 : 4);
+                if (e.isBoss) { ctx.fillStyle = '#ffd700'; ctx.font = 'bold 24px Arial'; ctx.textAlign = 'center'; ctx.fillText('👑', 0, -e.size - 20); }
+                ctx.restore();
+            });
+
+            drawPlayer();
+
+            particles.forEach(p => { ctx.globalAlpha = p.life / 30; ctx.fillStyle = p.color; ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, PI * 2); ctx.fill(); });
+            ctx.globalAlpha = 1;
+            drawWeaponInfo();
+        }
+
+        function drawBackground() {
+            let gradient = ctx.createLinearGradient(0, 0, 0, canvas.height);
+            gradient.addColorStop(0, '#1a1a2e'); gradient.addColorStop(1, '#0f0f23');
+            ctx.fillStyle = gradient; ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.fillStyle = 'rgba(255,255,255,0.5)';
+            for (let i = 0; i < 50; i++) { let x = (i * 73) % canvas.width, y = (i * 47) % canvas.height; ctx.beginPath(); ctx.arc(x, y, (i % 3) + 1, 0, PI * 2); ctx.fill(); }
+            ctx.strokeStyle = 'rgba(100,100,255,0.1)'; ctx.lineWidth = 1;
+            for (let x = 0; x < canvas.width; x += 50) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, canvas.height); ctx.stroke(); }
+            for (let y = 0; y < canvas.height; y += 50) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke(); }
+        }
+
+        function drawPlayer() {
+            ctx.save(); ctx.translate(player.x, player.y);
+            if (player.shield > 0) { ctx.strokeStyle = '#00ffff'; ctx.lineWidth = 3; ctx.shadowColor = '#00ffff'; ctx.shadowBlur = 15; ctx.beginPath(); ctx.arc(0, 0, player.size + 8, 0, PI * 2); ctx.stroke(); }
+            ctx.shadowColor = '#00bfff'; ctx.shadowBlur = 20;
+            ctx.fillStyle = '#00bfff'; ctx.beginPath(); ctx.arc(0, 0, player.size, 0, PI * 2); ctx.fill();
+            ctx.fillStyle = '#0088cc'; ctx.beginPath(); ctx.arc(0, 0, player.size * 0.7, 0, PI * 2); ctx.fill();
+            ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(player.size * 0.3, -player.size * 0.2, 4, 0, PI * 2); ctx.arc(player.size * 0.3, player.size * 0.2, 4, 0, PI * 2); ctx.fill();
+            ctx.rotate(player.angle); ctx.fillStyle = weapons[currentWeapon].color; ctx.fillRect(player.size, -3, 20, 6);
+            ctx.restore();
+        }
+
+        function drawWeaponInfo() {
+            let weapon = weapons[currentWeapon];
+            ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.fillRect(10, canvas.height - 50, 180, 40);
+            ctx.strokeStyle = weapon.color; ctx.lineWidth = 2; ctx.strokeRect(10, canvas.height - 50, 180, 40);
+            ctx.fillStyle = weapon.color; ctx.font = '16px Courier New'; ctx.fillText(`${weapon.name}`, 20, canvas.height - 28);
+            ctx.fillStyle = '#fff'; ctx.fillText(`弹药: ${Math.floor(weapon.ammo)}/${weapon.maxAmmo}`, 20, canvas.height - 12);
+            ctx.fillStyle = 'rgba(255,255,255,0.5)'; ctx.font = '12px Arial'; ctx.fillText('Q切换武器', canvas.width - 80, canvas.height - 15);
+        }
+
+        document.addEventListener('keydown', e => { keys[e.code] = true; if (e.code === 'KeyQ') currentWeapon = (currentWeapon + 1) % weapons.length; if (e.code === 'KeyR') weapons[currentWeapon].ammo = weapons[currentWeapon].maxAmmo; if (e.code >= 'Digit1' && e.code <= 'Digit5') { let idx = parseInt(e.code.charAt(5)) - 1; if (idx < weapons.length) currentWeapon = idx; } });
+        document.addEventListener('keyup', e => { keys[e.code] = false; });
+        canvas.addEventListener('mousemove', e => { let rect = canvas.getBoundingClientRect(); mouse.x = e.clientX - rect.left; mouse.y = e.clientY - rect.top; });
+        canvas.addEventListener('mousedown', e => { if (e.button === 0) mouse.down = true; });
+        canvas.addEventListener('mouseup', e => { if (e.button === 0) mouse.down = false; });
+        canvas.addEventListener('contextmenu', e => e.preventDefault());
+        window.addEventListener('keydown', e => { if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault(); });
+    </script>
+</body>
+</html>
